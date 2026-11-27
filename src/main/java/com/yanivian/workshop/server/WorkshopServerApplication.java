@@ -24,6 +24,8 @@ public class WorkshopServerApplication {
     private static final Logger logger = LoggerFactory.getLogger(WorkshopServerApplication.class);
     private static final long startTimeMs = System.currentTimeMillis();
     private static final Gson gson = new Gson();
+    /** Largest WebSocket message the relay accepts (1 MiB). A Workshop stream baseline is about 70 KB today (#1). */
+    public static final int MAX_WS_MESSAGE_BYTES = 1_048_576;
 
     private final BuilderEngine builderEngine;
     private final SemanticCacheService cacheService;
@@ -65,6 +67,12 @@ public class WorkshopServerApplication {
             });
             config.bundledPlugins.enableCors(cors -> {
                 cors.addRule(rule -> rule.anyHost());
+            });
+            // Stream baselines (48-tall box plus distant surface ring) exceed Jetty's 64 KiB default; the relay
+            // dropped broadcasters on their first baseline (#1).
+            config.jetty.modifyWebSocketServletFactory(factory -> {
+                factory.setMaxTextMessageSize(MAX_WS_MESSAGE_BYTES);
+                factory.setMaxBinaryMessageSize(MAX_WS_MESSAGE_BYTES);
             });
         });
 
