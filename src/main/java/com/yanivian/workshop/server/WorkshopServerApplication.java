@@ -10,6 +10,7 @@ import com.yanivian.workshop.server.builder.BuildResult;
 import com.yanivian.workshop.server.builder.BuilderEngine;
 import com.yanivian.workshop.server.builder.SampleBuilderEngine;
 import com.yanivian.workshop.server.cache.SemanticCacheService;
+import com.yanivian.workshop.server.stream.LobbyMailboxService;
 import com.yanivian.workshop.server.stream.SessionRelayService;
 import io.javalin.Javalin;
 import org.slf4j.Logger;
@@ -31,6 +32,7 @@ public class WorkshopServerApplication {
     private final SemanticCacheService cacheService;
     private final GeminiClient geminiClient;
     private final SessionRelayService sessionRelayService;
+    private final LobbyMailboxService mailboxes = new LobbyMailboxService();
 
     public WorkshopServerApplication(BuilderEngine builderEngine) {
         this.builderEngine = builderEngine;
@@ -165,6 +167,31 @@ public class WorkshopServerApplication {
                 "active", exists
             ));
         });
+
+        // 4b. Mailboxes for linked headsets (minecraft-workshop#355): a headset leaves a request, its server polls.
+        server.post("/api/v1/lobby/{lobby}", ctx -> {
+            LobbyMailboxService.Result r = mailboxes.postLobby(ctx.pathParam("lobby"), ctx.body());
+            ctx.status(r.status).json(Map.of("ok", r == LobbyMailboxService.Result.OK));
+        });
+        server.get("/api/v1/lobby/{lobby}", ctx -> {
+            List<String> out = new java.util.ArrayList<>();
+            LobbyMailboxService.Result r = mailboxes.takeLobby(ctx.pathParam("lobby"), ctx.header("X-Lobby-Secret"), out);
+            ctx.status(r.status).json(Map.of("requests", out));
+        });
+        server.post("/api/v1/pair/{code}", ctx -> {
+            LobbyMailboxService.Result r = mailboxes.postPair(ctx.pathParam("code"), ctx.body());
+            ctx.status(r.status).json(Map.of("ok", r == LobbyMailboxService.Result.OK));
+        });
+        server.get("/api/v1/pair/{code}", ctx -> {
+            List<String> out = new java.util.ArrayList<>();
+            LobbyMailboxService.Result r = mailboxes.takePair(ctx.pathParam("code"), ctx.header("X-Lobby-Secret"), out);
+            ctx.status(r.status).json(Map.of("requests", out));
+        });
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "mailbox-prune");
+            t.setDaemon(true);
+            return t;
+        }).scheduleAtFixedRate(mailboxes::prune, 30, 30, java.util.concurrent.TimeUnit.SECONDS);
 
         // 5. Real-Time Tabletop World Streaming WebSocket
         server.ws("/ws/stream/{sessionId}", sessionRelayService::configureWebSocket);
