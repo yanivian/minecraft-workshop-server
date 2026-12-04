@@ -110,6 +110,21 @@ public class SessionRelayService {
                     }
                 }
             } else {
+                // A headset's timing stats (#4): to Cloud Logging, not to the plugin
+                if (ClientStatsLog.isClientStats(message)) {
+                    long now = System.currentTimeMillis();
+                    Long last = ctx.attribute("statsAt");
+                    if (ClientStatsLog.allowed(last, now)) {
+                        String line = ClientStatsLog.toLogLine(sessionId, message);
+                        if (line != null) {
+                            ctx.attribute("statsAt", now);
+                            System.out.println(line);
+                            return;
+                        }
+                    } else {
+                        return;
+                    }
+                }
                 // Message from XR viewer (e.g. request baseline or ping) -> forward to broadcaster
                 if (session.broadcaster != null && session.broadcaster.session.isOpen()) {
                     session.broadcaster.send(message);
